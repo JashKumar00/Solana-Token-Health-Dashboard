@@ -57,6 +57,14 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("/lightweight-charts/")) return "candles";
+          if (id.includes("/recharts/")) return "market-charts";
+        },
+      },
+    },
   },
   server: {
     proxy: { "/api": "http://127.0.0.1:8080" },

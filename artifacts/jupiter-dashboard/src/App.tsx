@@ -3,10 +3,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
-import Dashboard from "@/pages/dashboard";
-import DonatePage from "@/pages/donate";
+import { lazy, Suspense } from "react";
+
 import LandingPage from "@/pages/LandingPage";
 
+const Dashboard = lazy(() => import("@/pages/dashboard"));
+const DonatePage = lazy(() => import("@/pages/donate"));
 const queryClient = new QueryClient();
 
 function DonateFAB() {
@@ -79,7 +81,9 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <Router />
+          <Suspense fallback={<p role="status" className="p-6">Loading…</p>}>
+            <Router />
+          </Suspense>
           <DonateFAB />
         </WouterRouter>
         <Toaster />

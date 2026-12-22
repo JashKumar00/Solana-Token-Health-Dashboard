@@ -60,7 +60,7 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 
 ### API Server (`artifacts/api-server`)
 - Express 5 backend at `/api`
-- Jupiter API routes (all using `x-api-key` header with Jupiter developer key):
+- Jupiter API routes (optional server-side `JUPITER_API_KEY`):
   - `GET /api/jupiter/search?query=TEXT` — search tokens via Jupiter `ultra/v1/search`
   - `GET /api/jupiter/token/:mintAddress` — fetch token metadata
   - `GET /api/jupiter/price/:mintAddress` — fetch live price (from usdPrice or swap/v1/quote fallback)

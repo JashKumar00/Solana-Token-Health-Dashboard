@@ -597,7 +597,7 @@ function WalletPortfolioView({
             </div>
           </div>
           <div className="text-right">
-            <div className="text-xs text-muted-foreground uppercase tracking-widest mb-1">Total Value</div>
+            <div className="text-xs text-muted-foreground uppercase tracking-widest mb-1">Priced holdings</div>
             <div className="text-3xl font-bold" style={{ color: "#00f5d4" }}>
               {totalValue != null ? formatPrice(totalValue) : "—"}
             </div>
@@ -606,7 +606,7 @@ function WalletPortfolioView({
         </div>
       </div>
 
-      {/* Holdings Table */}
+      <p className="text-sm text-muted-foreground">Shows SOL and up to 25 other tokens by quantity. The estimate excludes unpriced holdings.</p>
       <div className="glass-card overflow-hidden">
         <div className="px-6 py-4 border-b border-white/5 flex items-center gap-2">
           <span className="text-sm font-semibold text-muted-foreground tracking-widest uppercase">Holdings</span>

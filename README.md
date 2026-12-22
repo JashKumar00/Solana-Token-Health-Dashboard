@@ -16,7 +16,7 @@
 
 ## Live Demo
 
-**[View the live dashboard →](https://38decc08-d2a6-4d0f-aa39-f9271e3e12f5-00-12kbdr1mrshn0-nnse3ss4.kirk.replit.dev/)**
+**[View the live dashboard →](https://solana-token-health-dashboard.vercel.app/app)**
 
 ---
 
@@ -84,13 +84,13 @@ There is no single place that gives you the full picture — price action, on-ch
 - **Token Metrics** — market cap, FDV, liquidity, holder count, 24h volume
 
 ### Wallet Analytics
-- Paste any Solana wallet address to see all token holdings
+- Paste a public Solana address to see SOL and up to 25 other holdings selected by token quantity
 - Holdings ranked by USD value with logos, symbols, prices, and amounts
-- Total portfolio value and token count at a glance
+- USD subtotal for priced holdings. Missing prices and additional holdings are excluded.
 
 ### UX & Aesthetics
 - Dark crypto terminal aesthetic with Solana green (#14F195) and purple (#9945FF) palette
-- Particle background, aurora glow effects, and live meme coin ticker tape
+- Particle background, aurora glow effects, and decorative token ticker
 - Search history chips saved to localStorage
 - Collapsible raw API response viewer for power users
 
@@ -105,7 +105,7 @@ There is no single place that gives you the full picture — price action, on-ch
 | **Backend** | Express 5, Node.js 24 |
 | **Monorepo** | pnpm workspaces |
 | **API Contract** | OpenAPI 3.1 + Orval codegen |
-| **Database** | PostgreSQL + Drizzle ORM |
+| **Optional database workspace** | PostgreSQL + Drizzle ORM |
 | **Validation** | Zod v4 + drizzle-zod |
 | **Build** | esbuild |
 | **Data Sources** | Jupiter API, DexScreener API, GeckoTerminal API |
@@ -120,7 +120,7 @@ There is no single place that gives you the full picture — price action, on-ch
 │   ├── api-server/               # Express 5 backend — all API routes
 │   │   └── src/
 │   │       ├── routes/           # /api/jupiter/* route handlers
-│   │       └── app.ts            # Express app with proxy config
+│   │       └── app.ts            # Express application and error handling
 │   ├── jupiter-dashboard/        # React + Vite frontend (main dashboard)
 │   │   └── src/
 │   │       ├── pages/            # dashboard.tsx — main page
@@ -160,11 +160,11 @@ All routes are served under `/api`:
 
 ### Prerequisites
 
-- **Node.js** 20+ (24 recommended)
+- **Node.js** 22.13+ (24 recommended)
 - **pnpm** 10+
 
 ```bash
-npm install -g pnpm
+npm install -g pnpm@10.34.10
 ```
 
 ### 1. Clone the Repository
@@ -174,63 +174,43 @@ git clone https://github.com/JashKumar00/Solana-Token-Health-Dashboard.git
 cd Solana-Token-Health-Dashboard
 ```
 
-### 2. Install Dependencies
+### 2. Install and run
 
 ```bash
-pnpm install
-```
-
-### 3. Set Environment Variables
-
-Create a `.env` file in the project root:
-
-```env
-# Jupiter API key — get one free at https://dev.jup.ag
-JUPITER_API_KEY=your_jupiter_api_key_here
-
-# Session secret for Express sessions
-SESSION_SECRET=your_random_secret_here
-
-# PostgreSQL connection string
-DATABASE_URL=postgresql://user:password@localhost:5432/jupiter_dashboard
-```
-
-### 4. Push Database Schema
-
-```bash
-pnpm --filter @workspace/db run push
-```
-
-### 5. Start Development Servers
-
-Open separate terminals for each service:
-
-```bash
-# Terminal 1 — API server (port 8080)
+pnpm install --frozen-lockfile --ignore-scripts
 pnpm --filter @workspace/api-server run dev
-
-# Terminal 2 — Frontend dashboard
-pnpm --filter @workspace/jupiter-dashboard run dev
-
-# Terminal 3 (optional) — Landing page
-pnpm --filter @workspace/landing run dev
-
-# Terminal 4 (optional) — Pitch deck presentation
-pnpm --filter @workspace/pitch-deck run dev
 ```
 
-The dashboard URL is printed in terminal 2 when the server starts.
-
----
-
-## Building for Production
+In a second terminal, start the UI.
 
 ```bash
-# Typecheck and build all packages
-pnpm run build
+pnpm --filter @workspace/jupiter-dashboard run dev
 ```
 
-This runs `tsc` across all packages and produces `dist/` bundles ready for deployment.
+Open [the dashboard](http://localhost:5173/app). Vite forwards API requests to port 8080.
+The read-only dashboard needs no database or wallet connection.
+
+### 3. Configure Jupiter access
+
+The demo uses rate-limited public access by default. For higher limits, set
+`JUPITER_API_KEY` in the API process environment or in Vercel project settings.
+Redeploy after changing the variable. Never put credentials in client variables,
+tracked files, or prompts. Revoke any exposed keys at the provider.
+
+## Build and test
+
+```bash
+pnpm run build
+pnpm test
+pnpm audit
+```
+
+The build checks TypeScript across the workspace. The test command packages the
+dashboard and API under `.vercel/output` and checks the bundled handler with
+simulated provider responses. Vercel runs the build and tests before deployment.
+After deploying, check [health](https://solana-token-health-dashboard.vercel.app/api/healthz),
+search for SOL, and inspect the chart and wallet views. Provider rate limits
+and outages can affect live results.
 
 ---
 
@@ -256,7 +236,7 @@ pnpm --filter @workspace/api-spec run codegen
 
 ## Presentation Deck
 
-A 7-slide pitch deck is included in `artifacts/pitch-deck/`. It covers the problem, solution, core features, data layer, tech stack, and live demo. Access it at `/pitch-deck/` when running locally, or as a standalone slide viewer.
+A 7-slide pitch deck is included in `artifacts/pitch-deck/`. It covers the problem, solution, core features, data layer, tech stack, and live demo. Run `pnpm --filter @workspace/pitch-deck run dev` to view it separately.
 
 ---
 
