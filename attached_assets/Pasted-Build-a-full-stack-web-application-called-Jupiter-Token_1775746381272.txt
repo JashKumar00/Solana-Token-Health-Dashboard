@@ -10,7 +10,7 @@ Node.js (Express) for the backend and a single HTML/CSS/JS file for the frontend
 
 === API CONFIGURATION ===
 Base URL: https://api.jup.ag
-API Key Header: Authorization: jup_7418987a6c0b5083829ab9cac939ed84999b55a3d60912708f35405f7d408c90
+API Key Header: Authorization: [REDACTED]
 Content-Type: application/json
 
 === VISUAL DESIGN — CRYPTO DARK THEME ===

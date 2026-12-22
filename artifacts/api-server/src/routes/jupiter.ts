@@ -3,29 +3,38 @@ import { Router, type IRouter } from "express";
 const router: IRouter = Router();
 
 const JUPITER_API_BASE = "https://api.jup.ag";
-const JUPITER_API_KEY =
-  "jup_7418987a6c0b5083829ab9cac939ed84999b55a3d60912708f35405f7d408c90";
-const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const address = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+for (const param of ["mintAddress", "walletAddress"]) {
+  router.param(param, (_req, res, next, value) => {
+    if (!address.test(value)) { res.status(400).json({ error: "Invalid Solana address" }); return; }
+    next();
+  });
+}
 
-const jupiterHeaders = {
-  "x-api-key": JUPITER_API_KEY,
-  "Content-Type": "application/json",
-};
+type ProviderResult = { data: unknown; status: number };
+const cache = new Map<string, { expires: number; result: Promise<ProviderResult> }>();
 
-async function jupiterFetch(
-  path: string
-): Promise<{ data: unknown; status: number }> {
-  const url = `${JUPITER_API_BASE}${path}`;
-  const response = await fetch(url, { headers: jupiterHeaders });
-
-  const contentType = response.headers.get("content-type") ?? "";
-  let data: unknown;
-  if (contentType.includes("application/json")) {
-    data = await response.json();
-  } else {
-    data = await response.text();
+// Reuse simultaneous metadata and price requests. Never cache wallet balances.
+function jupiterFetch(path: string): Promise<ProviderResult> {
+  const cacheable = path.startsWith("/ultra/v1/search?");
+  const hit = cacheable && cache.get(path);
+  if (hit && hit.expires > Date.now()) return hit.result;
+  const result = (async () => {
+    const key = process.env.JUPITER_API_KEY?.trim();
+    const response = await fetch(JUPITER_API_BASE + path, {
+      headers: key ? { "x-api-key": key } : {},
+      signal: AbortSignal.timeout(8000),
+      redirect: "error",
+    });
+    return { status: response.status, data: response.ok ? await response.json() : null };
+  })();
+  if (cacheable) {
+    if (cache.size >= 256) cache.delete(cache.keys().next().value!);
+    cache.set(path, { expires: Date.now() + 10000, result });
+    const drop = () => { if (cache.get(path)?.result === result) cache.delete(path); };
+    void result.then(r => { if (r.status !== 200) drop(); }, drop);
   }
-  return { data, status: response.status };
+  return result;
 }
 
 function mapTokenFromUltra(t: Record<string, unknown>) {
@@ -40,18 +49,10 @@ function mapTokenFromUltra(t: Record<string, unknown>) {
     organicScore:
       t["organicScore"] != null ? Number(t["organicScore"]) : null,
     organicScoreLabel: t["organicScoreLabel"] ?? null,
-    daily_volume:
-      (t["stats1h"] as Record<string, unknown> | undefined)?.["buyVolume"] !=
-      null
-        ? (
-            Number(
-              (t["stats1h"] as Record<string, unknown>)["buyVolume"]
-            ) +
-            Number(
-              (t["stats1h"] as Record<string, unknown>)["sellVolume"]
-            )
-          ) * 24
-        : null,
+    daily_volume: t.stats24h && typeof t.stats24h === "object"
+      ? Number((t.stats24h as Record<string, unknown>).buyVolume ?? 0)
+        + Number((t.stats24h as Record<string, unknown>).sellVolume ?? 0)
+      : null,
     created_at: t["createdAt"] ?? null,
     market_cap: t["mcap"] ?? null,
     fdv: t["fdv"] ?? null,
@@ -73,7 +74,7 @@ function mapTokenFromUltra(t: Record<string, unknown>) {
 
 router.get("/jupiter/search", async (req, res): Promise<void> => {
   const query = req.query["query"];
-  if (!query || typeof query !== "string") {
+  if (typeof query !== "string" || !query.trim() || query.length > 100) {
     res.status(400).json({ error: "query parameter is required" });
     return;
   }
@@ -85,21 +86,18 @@ router.get("/jupiter/search", async (req, res): Promise<void> => {
   if (status === 401 || status === 403) {
     res.status(500).json({
       error: `Jupiter API returned ${status} — check your API key`,
-      details: JSON.stringify(data),
     });
     return;
   }
   if (status === 429) {
     res.status(429).json({
       error: "Jupiter API rate limit hit — try again in a few seconds",
-      details: JSON.stringify(data),
     });
     return;
   }
   if (status !== 200) {
     res.status(status).json({
       error: `Jupiter API returned ${status}`,
-      details: JSON.stringify(data),
     });
     return;
   }
@@ -143,21 +141,18 @@ router.get(
     if (status === 401 || status === 403) {
       res.status(500).json({
         error: `Jupiter API returned ${status} — check your API key`,
-        details: JSON.stringify(data),
       });
       return;
     }
     if (status === 429) {
       res.status(429).json({
         error: "Jupiter API rate limit hit — try again in a few seconds",
-        details: JSON.stringify(data),
       });
       return;
     }
     if (status !== 200) {
       res.status(status).json({
         error: `Jupiter API returned ${status}`,
-        details: JSON.stringify(data),
       });
       return;
     }
@@ -170,16 +165,7 @@ router.get(
     }) as Record<string, unknown> | undefined;
 
     if (!exact) {
-      if (tokenList.length === 0) {
-        res.status(404).json({
-          error: `No token found for this address on Jupiter`,
-          details: null,
-        });
-        return;
-      }
-      const t = tokenList[0] as Record<string, unknown>;
-      const metadata = { ...mapTokenFromUltra(t), rawResponse: data };
-      res.json(metadata);
+      res.status(404).json({ error: "No matching token found" });
       return;
     }
 
@@ -199,22 +185,6 @@ router.get(
       return;
     }
 
-    if (mintAddress === USDC_MINT) {
-      res.json({
-        mintAddress,
-        price: "1.0",
-        priceData: {
-          id: mintAddress,
-          type: "derivedPrice",
-          price: "1.0",
-          extraInfo: null,
-        },
-        timeTaken: null,
-        rawResponse: { note: "USDC is pegged to $1.00" },
-      });
-      return;
-    }
-
     const searchResult = await jupiterFetch(
       `/ultra/v1/search?query=${mintAddress}`
     );
@@ -228,7 +198,7 @@ router.get(
       const exact = tokens.find(
         (t) => t["id"] === mintAddress || t["address"] === mintAddress
       );
-      const token = exact ?? tokens[0];
+      const token = exact;
 
       if (token && token["usdPrice"] != null) {
         res.json({
@@ -250,68 +220,16 @@ router.get(
       }
     }
 
-    const { data, status } = await jupiterFetch(
-      `/swap/v1/quote?inputMint=${mintAddress}&outputMint=${USDC_MINT}&amount=1000000000&swapMode=ExactIn`
-    );
-
-    if (status === 401 || status === 403) {
-      res.status(500).json({
-        error: `Jupiter API returned ${status} — check your API key`,
-        details: JSON.stringify(data),
-      });
-      return;
-    }
-    if (status === 429) {
-      res.status(429).json({
-        error: "Jupiter API rate limit hit — try again in a few seconds",
-        details: JSON.stringify(data),
-      });
-      return;
-    }
-    if (status !== 200) {
-      res.status(404).json({
-        error: `Price Unavailable: Jupiter API returned ${status}`,
-        details: JSON.stringify(data),
-      });
-      return;
-    }
-
-    const quote = data as Record<string, unknown>;
-    const inAmount = Number(quote["inAmount"] ?? 0);
-    const outAmount = Number(quote["outAmount"] ?? 0);
-    const inputDecimals = 9;
-    const usdcDecimals = 6;
-
-    if (inAmount === 0) {
-      res.status(404).json({
-        error: "Price Unavailable: Could not compute price from swap quote",
-        details: JSON.stringify(data),
-      });
-      return;
-    }
-
-    const priceUsd =
-      (outAmount / Math.pow(10, usdcDecimals)) /
-      (inAmount / Math.pow(10, inputDecimals));
-
-    res.json({
-      mintAddress,
-      price: String(priceUsd),
-      priceData: {
-        id: mintAddress,
-        type: "derivedPrice",
-        price: String(priceUsd),
-        extraInfo: null,
-      },
-      timeTaken: null,
-      rawResponse: data,
-    });
+    // Never assume nine decimals or substitute another token's quote.
+    res.status(searchResult.status === 200 ? 404 : searchResult.status)
+      .json({ error: "No verified price available for this address" });
   }
 );
 
 const geckoFetch = async (path: string) => {
   const url = `https://api.geckoterminal.com${path}`;
   const response = await fetch(url, {
+    signal: AbortSignal.timeout(8000), redirect: "error",
     headers: { "Accept": "application/json;version=20230302" },
   });
   const data = await response.json();
@@ -340,7 +258,11 @@ router.get(
       return;
     }
 
-    const resConfig = RESOLUTION_MAP[resolution] ?? RESOLUTION_MAP["1h"];
+    if (!Number.isInteger(bars) || bars < 1 || typeof resolution !== "string" || !Object.hasOwn(RESOLUTION_MAP, resolution)) {
+      res.status(400).json({ error: "Invalid candle interval or count" });
+      return;
+    }
+    const resConfig = RESOLUTION_MAP[resolution];
 
     // Get best pair from DexScreener
     const { data: dexData, status: dexStatus } = await dexScreenerFetch(
@@ -369,7 +291,7 @@ router.get(
     );
 
     if (geckoStatus !== 200) {
-      res.status(geckoStatus).json({ error: `GeckoTerminal returned ${geckoStatus}`, details: JSON.stringify(geckoData) });
+      res.status(geckoStatus).json({ error: `GeckoTerminal returned ${geckoStatus}` });
       return;
     }
 
@@ -402,6 +324,7 @@ router.get(
 const dexScreenerFetch = async (path: string) => {
   const url = `https://api.dexscreener.com${path}`;
   const response = await fetch(url, {
+    signal: AbortSignal.timeout(8000), redirect: "error",
     headers: { "Accept": "application/json" },
   });
   const data = await response.json();
@@ -532,21 +455,18 @@ router.get(
     if (balanceStatus === 401 || balanceStatus === 403) {
       res.status(500).json({
         error: `Jupiter API returned ${balanceStatus} — check your API key`,
-        details: JSON.stringify(balanceData),
       });
       return;
     }
     if (balanceStatus === 429) {
       res.status(429).json({
         error: "Jupiter API rate limit hit — try again in a few seconds",
-        details: JSON.stringify(balanceData),
       });
       return;
     }
     if (balanceStatus !== 200) {
       res.status(balanceStatus).json({
         error: `Jupiter API returned ${balanceStatus}`,
-        details: JSON.stringify(balanceData),
       });
       return;
     }
@@ -570,27 +490,21 @@ router.get(
 
     const metadataMap: Record<string, Record<string, unknown>> = {};
 
-    await Promise.all(
-      topMints.map(async (mint) => {
-        try {
-          const { data, status } = await jupiterFetch(
-            `/ultra/v1/search?query=${mint}`
-          );
-          if (status === 200 && Array.isArray(data) && data.length > 0) {
-            const tokens = data as Record<string, unknown>[];
-            const exact = tokens.find(
-              (t) => t["id"] === mint || t["address"] === mint
-            );
-            if (exact) {
-              metadataMap[mint] = exact;
-            } else {
-              metadataMap[mint] = tokens[0];
-            }
+    const solMint = "So11111111111111111111111111111111111111112";
+    const ids = topMints.filter(mint => address.test(mint));
+    if (solBalance) ids.push(solMint);
+    if (ids.length) {
+      try {
+        const { data } = await jupiterFetch("/tokens/v2/search?query=" + ids.join(","));
+        if (Array.isArray(data)) {
+          for (const token of data) {
+            if (ids.includes(token?.id)) metadataMap[token.id] = token;
           }
-        } catch {
         }
-      })
-    );
+      } catch {
+        // Return quantities with unknown valuations if pricing is unavailable.
+      }
+    }
 
     const holdings: Array<{
       mint: string;
@@ -608,23 +522,7 @@ router.get(
     }> = [];
 
     if (solBalance && (solBalance.uiAmount > 0 || mintKeys.length === 0)) {
-      const solMeta = metadataMap["SOL"] ?? null;
-      const solPrice = solMeta ? Number(solMeta["usdPrice"] ?? 0) : null;
-
-      let resolvedSolPrice = solPrice;
-      if (!resolvedSolPrice) {
-        try {
-          const { data: solSearch } = await jupiterFetch(
-            `/ultra/v1/search?query=SOL`
-          );
-          if (Array.isArray(solSearch) && solSearch.length > 0) {
-            const solToken = (solSearch as Record<string, unknown>[]).find(
-              (t) => t["symbol"] === "SOL" && t["isVerified"] === true
-            );
-            if (solToken) resolvedSolPrice = Number(solToken["usdPrice"] ?? 0);
-          }
-        } catch {}
-      }
+      const resolvedSolPrice = Number(metadataMap[solMint]?.usdPrice) || null;
 
       holdings.push({
         mint: "SOL",

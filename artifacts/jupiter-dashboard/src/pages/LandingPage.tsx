@@ -640,8 +640,9 @@ function HowItWorks() {
             href={DASHBOARD_URL}
             onClick={openApp}
             whileHover={{ scale: 1.05 }}
+            className="liquid-glass-strong"
             style={{
-              display: "inline-flex", alignItems: "center", gap: 8, className: "liquid-glass-strong",
+              display: "inline-flex", alignItems: "center", gap: 8,
               borderRadius: 9999, padding: "12px 28px",
               fontFamily: "Barlow, sans-serif", fontWeight: 600, fontSize: 15, color: "white", textDecoration: "none",
               border: "1px solid rgba(255,45,138,0.3)", background: "rgba(255,45,138,0.08)",

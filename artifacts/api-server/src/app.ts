@@ -1,7 +1,7 @@
 import express, { type Express } from "express";
-import cors from "cors";
+
 import pinoHttp from "pino-http";
-import { createProxyMiddleware } from "http-proxy-middleware";
+
 import router from "./routes";
 import { logger } from "./lib/logger";
 
@@ -15,7 +15,7 @@ app.use(
         return {
           id: req.id,
           method: req.method,
-          url: req.url?.split("?")[0],
+          route: req.route?.path,
         };
       },
       res(res) {
@@ -26,18 +26,19 @@ app.use(
     },
   }),
 );
-app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-
-app.use(
-  createProxyMiddleware({
-    target: "http://localhost:18522",
-    changeOrigin: true,
-    pathFilter: "/pitch-deck",
-  }),
-);
-
-app.use("/api", router);
+app.disable("x-powered-by");
+app.use("/api", (_req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  res.set("X-Content-Type-Options", "nosniff");
+  next();
+}, router);
+app.use((_req, res) => { res.status(404).json({ error: "Route not found" }); });
+app.use(((err, _req, res, _next) => {
+  const timeout = err?.name === "TimeoutError";
+  const badInput = err instanceof URIError;
+  res.status(badInput ? 400 : timeout ? 504 : 502).json({
+    error: badInput ? "Invalid path" : timeout ? "Provider timeout" : "Provider unavailable",
+  });
+}) satisfies express.ErrorRequestHandler);
 
 export default app;
